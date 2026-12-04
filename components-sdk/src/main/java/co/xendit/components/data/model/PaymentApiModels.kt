@@ -142,6 +142,13 @@ internal data class SucceededChannel(
   @SerializedName("logo_url") val logoUrl: String?
 )
 
+/** Data of an `error` event sent on the session stream. */
+@Keep
+internal data class StreamErrorData(
+  @SerializedName("error_code") val errorCode: String?,
+  @SerializedName("message") val message: String?
+)
+
 @Keep
 internal data class PollResponse(
   @SerializedName("session")

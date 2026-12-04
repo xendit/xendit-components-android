@@ -71,6 +71,7 @@ dependencies {
   implementation(libs.material)
   implementation(libs.okhttp.logging.interceptor)
   implementation(libs.okhttp)
+  implementation(libs.okhttp.sse)
   implementation(libs.retrofit.converter.gson)
   implementation(libs.retrofit.converter.scalars)
   implementation(libs.retrofit)
