@@ -26,25 +26,25 @@ import co.xendit.components.data.model.PollResponse
 import co.xendit.components.data.model.SessionResponse
 import co.xendit.components.data.model.SimulatePaymentRequest
 import co.xendit.components.data.model.isPaySession
+import co.xendit.components.data.model.isStreamSessionEnabled
 import co.xendit.components.data.model.primaryChannelPropertyKey
 import co.xendit.components.data.model.usesPaymentTokenSubmission
 import co.xendit.components.data.network.repo.session.XenditRepository
+import co.xendit.components.data.network.sessionupdate.SessionStreamSource
+import co.xendit.components.data.network.sessionupdate.SessionUpdateSummary
+import co.xendit.components.data.network.sessionupdate.SessionUpdateWorker
+import co.xendit.components.data.network.sessionupdate.createSessionUpdateWorker
 import co.xendit.components.telemetry.SessionTelemetry
 import co.xendit.components.telemetry.SessionTelemetryScope
 import co.xendit.components.telemetry.TelemetryEvents
 import co.xendit.components.ui.components.molecule.UiText
 import co.xendit.components.util.PaymentRequestMapper
 import co.xendit.components.util.XLogger
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal data class PaymentState(
@@ -216,7 +216,8 @@ internal sealed class ActionIntent {
 internal class PaymentViewModel(
   private val xenditRepository: XenditRepository,
   private val globalErrorHandler: GlobalErrorHandler,
-  private val telemetry: SessionTelemetry
+  private val telemetry: SessionTelemetry,
+  private val sessionStreamSource: SessionStreamSource = CoreSdkComponent.sessionStreamSource,
 ) : ViewModel() {
 
   init {
@@ -244,7 +245,8 @@ internal class PaymentViewModel(
   private var paymentSessionId: String? = null
   private var lastPaymentRequestId: String? = null
   private var lastSessionTokenRequestId: String? = null
-  private var challengePollingJob: Job? = null
+  private var sessionUpdateWorker: SessionUpdateWorker? = null
+  internal var sessionUpdateSummary: SessionUpdateSummary? = null
   private val lastSelectedChannelCodeByUiGroup: MutableMap<String, String> = mutableMapOf()
 
   private var endTelemetryEmitted: Boolean = false
@@ -885,98 +887,89 @@ internal class PaymentViewModel(
 
   private fun onChallengeCompletedInternal(forceStart: Boolean = false) {
     val authKey = sessionAuthKey ?: return
-    val tokenReqId = lastSessionTokenRequestId
 
     if (forceStart) {
       cancelChallenge()
     }
 
-    if (challengePollingJob?.isActive == true) return
+    if (sessionUpdateWorker?.isRunning() == true) return
 
-    challengePollingJob =
-      viewModelScope.launch {
-        try {
-          var delayMs = 3000L
-          while (isActive) {
-            val res = xenditRepository.pollSession(authKey, tokenReqId)
-            if (res.isSuccessful && res.body() != null) {
-              val poll = res.body()
-              if (poll != null) {
-                // Session-level CHECKOUT_PENDING (per spec: "On session pending, NOT PR/PT pending") —
-                // fire exactly once, like Web SessionPendingBehavior.enter().
-                if (poll.session?.status == PaymentSessionStatus.PENDING) {
-                  emitSessionPendingOnce()
-                }
+    val worker =
+      createSessionUpdateWorker(
+        scope = viewModelScope,
+        repository = xenditRepository,
+        streamSource = sessionStreamSource,
+        gson = CoreSdkComponent.gson,
+        sessionAuthKey = authKey,
+        tokenRequestId = lastSessionTokenRequestId,
+        streamEnabled = _state.value.sessionResponse.isStreamSessionEnabled(),
+        redirectReturn = forceStart,
+        onSummary = { summary ->
+          sessionUpdateSummary = summary
+          XLogger.d("Session updates: $summary")
+        },
+        onResult = ::onSessionUpdate,
+      )
+    sessionUpdateWorker = worker
+    worker.start()
+  }
 
-                val eitherTerminal =
-                  poll.session?.status.isTerminalSessionStatus() ||
-                      poll.paymentRequest?.status.isTerminalPaymentEntityStatus()
-                if (eitherTerminal && actionTelemetryScope != null) {
-                  markClosed()
-                }
-                val pollSessionStatus = poll.session?.status
-                if (pollSessionStatus.isTerminalSessionStatus() && pollSessionStatus != null) {
-                  // If session ended in CANCELED/EXPIRED while a submission entity/scope is still
-                  // alive, discard the attempt first. Web does this via SubmissionBehavior.exit()
-                  // and SessionPendingBehavior.exit() — both call discardPaymentEntity() whenever
-                  // session.status != COMPLETED/PENDING + entity exists.
-                  when (pollSessionStatus) {
-                    PaymentSessionStatus.CANCELED,
-                    PaymentSessionStatus.EXPIRED -> {
-                      discardAttemptIfInFlight(
-                        success = false,
-                        failureCode = pollSessionStatus.name
-                      )
-                    }
+  private fun onSessionUpdate(poll: PollResponse) {
+    // Session-level CHECKOUT_PENDING (per spec: "On session pending, NOT PR/PT pending") —
+    // fire exactly once, like Web SessionPendingBehavior.enter().
+    if (poll.session?.status == PaymentSessionStatus.PENDING) {
+      emitSessionPendingOnce()
+    }
 
-                    else -> Unit
-                  }
-                  emitTerminalEndIfNeeded(pollSessionStatus)
-                }
-
-                val prStatus = poll.paymentRequest?.status
-                val sessionNotTerminal = poll.session?.status.isTerminalSessionStatus().not()
-                if (prStatus != null && sessionNotTerminal && submissionTelemetryScope != null) {
-                  when (prStatus) {
-                    PaymentRequestStatus.FAILED,
-                    PaymentRequestStatus.CANCELED,
-                    PaymentRequestStatus.EXPIRED -> {
-                      telemetry.append(
-                        TelemetryEvents.AttemptDiscard(
-                          success = false,
-                          failureCode = prStatus.name
-                        )
-                      )
-                    }
-                    // PENDING / AUTHORIZED / REQUIRES_ACTION / ACCEPTING_PAYMENTS → ignore.
-                    else -> Unit
-                  }
-                }
-                _state.update {
-                  it.copy(
-                    pollResponse = poll,
-                  )
-                }
-              }
-            } else {
-              // On unauthorized or errors, just backoff and retry within timeout
-              XLogger.d("Challenge Error: ${res}")
-            }
-            delay(delayMs)
-            delayMs = minOf((delayMs * 1.2).toLong(), 10_000L)
-          }
-        } catch (e: TimeoutCancellationException) {
-          globalErrorHandler.postError(
-            errorMessage = UiText.DynamicString("Payment status polling timeout")
+    val eitherTerminal =
+      poll.session?.status.isTerminalSessionStatus() ||
+        poll.paymentRequest?.status.isTerminalPaymentEntityStatus()
+    if (eitherTerminal && actionTelemetryScope != null) {
+      markClosed()
+    }
+    val pollSessionStatus = poll.session?.status
+    if (pollSessionStatus.isTerminalSessionStatus() && pollSessionStatus != null) {
+      // If session ended in CANCELED/EXPIRED while a submission entity/scope is still
+      // alive, discard the attempt first. Web does this via SubmissionBehavior.exit()
+      // and SessionPendingBehavior.exit() — both call discardPaymentEntity() whenever
+      // session.status != COMPLETED/PENDING + entity exists.
+      when (pollSessionStatus) {
+        PaymentSessionStatus.CANCELED,
+        PaymentSessionStatus.EXPIRED -> {
+          discardAttemptIfInFlight(
+            success = false,
+            failureCode = pollSessionStatus.name
           )
-          _state.update {
-            it.copy(errorMessage = "Payment status polling timeout", isLoading = false)
-          }
-        } catch (e: Exception) {
-          if (e is CancellationException) throw e
-          XLogger.e("Polling Error: ${e.message}")
         }
+
+        else -> Unit
       }
+      emitTerminalEndIfNeeded(pollSessionStatus)
+    }
+
+    val prStatus = poll.paymentRequest?.status
+    val sessionNotTerminal = poll.session?.status.isTerminalSessionStatus().not()
+    if (prStatus != null && sessionNotTerminal && submissionTelemetryScope != null) {
+      when (prStatus) {
+        PaymentRequestStatus.FAILED,
+        PaymentRequestStatus.CANCELED,
+        PaymentRequestStatus.EXPIRED -> {
+          telemetry.append(
+            TelemetryEvents.AttemptDiscard(
+              success = false,
+              failureCode = prStatus.name
+            )
+          )
+        }
+        // PENDING / AUTHORIZED / REQUIRES_ACTION / ACCEPTING_PAYMENTS → ignore.
+        else -> Unit
+      }
+    }
+    _state.update {
+      it.copy(
+        pollResponse = poll,
+      )
+    }
   }
 
   private fun onSimulatePayment() {
@@ -1035,7 +1028,7 @@ internal class PaymentViewModel(
     popAllTelemetryScopes()
 
     cancelChallenge()
-    challengePollingJob = null
+    sessionUpdateSummary = null
 
     sessionAuthKey = null
     publicKey = null
@@ -1127,7 +1120,8 @@ internal class PaymentViewModel(
   }
 
   private fun cancelChallenge() {
-    challengePollingJob?.cancel()
+    sessionUpdateWorker?.stop()
+    sessionUpdateWorker = null
   }
 
   private fun popAllTelemetryScopes() {
