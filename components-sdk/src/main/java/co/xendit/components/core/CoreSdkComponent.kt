@@ -15,6 +15,8 @@ import co.xendit.components.data.model.FieldType
 import co.xendit.components.data.model.PaymentInstructionTab
 import co.xendit.components.data.model.PaymentInstructionTabDeserializer
 import co.xendit.components.data.network.remote.session.XenditApi
+import co.xendit.components.data.network.sessionupdate.OkHttpSessionStreamSource
+import co.xendit.components.data.network.sessionupdate.SessionStreamSource
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializationContext
@@ -127,6 +129,13 @@ internal object CoreSdkComponent {
         }
 
   val safeApiCall: SafeApiCall by lazy { SafeApiCall(globalLoadingHandler, globalErrorHandler) }
+
+  val sessionStreamSource: SessionStreamSource by lazy {
+    OkHttpSessionStreamSource(
+      baseClientProvider = { okHttpClient },
+      baseUrlProvider = { baseHttpUrl },
+    )
+  }
 }
 
 internal class FieldTypeDeserializer : JsonDeserializer<FieldType> {

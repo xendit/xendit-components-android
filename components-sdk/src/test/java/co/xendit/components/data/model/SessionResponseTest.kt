@@ -70,4 +70,26 @@ class SessionResponseTest {
     assertEquals(12, response.session?.subscription?.schedule?.totalRecurrence)
     assertEquals(3, response.session?.subscription?.schedule?.totalRetry)
   }
+
+  @Test
+  fun isStreamSessionEnabled_matchesBooleanTrueExperimentOnly() {
+    val enabledJson =
+      """{"session":null,"channels":[],"experiments":{"stream-session":true,"other":"x"}}"""
+    val disabledJson =
+      """{"session":null,"channels":[],"experiments":{"stream-session":false}}"""
+    val stringTrueJson =
+      """{"session":null,"channels":[],"experiments":{"stream-session":"true"}}"""
+    val missingJson = """{"session":null,"channels":[]}"""
+
+    val enabled = CoreSdkComponent.gson.fromJson(enabledJson, SessionResponse::class.java)
+    val disabled = CoreSdkComponent.gson.fromJson(disabledJson, SessionResponse::class.java)
+    val stringTrue = CoreSdkComponent.gson.fromJson(stringTrueJson, SessionResponse::class.java)
+    val missing = CoreSdkComponent.gson.fromJson(missingJson, SessionResponse::class.java)
+
+    assertTrue(enabled.isStreamSessionEnabled())
+    assertFalse(disabled.isStreamSessionEnabled())
+    assertFalse(stringTrue.isStreamSessionEnabled())
+    assertFalse(missing.isStreamSessionEnabled())
+    assertFalse((null as SessionResponse?).isStreamSessionEnabled())
+  }
 }
