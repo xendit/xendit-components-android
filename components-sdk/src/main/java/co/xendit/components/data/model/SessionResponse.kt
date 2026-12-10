@@ -14,7 +14,17 @@ internal data class SessionResponse(
   @SerializedName("channels") val paymentChannels: List<BffChannel>?,
   @SerializedName("channel_ui_groups") val channelUiGroups: List<BffChannelUiGroup>? = null,
   @SerializedName("succeeded_channel") val succeededChannel: SucceededChannel?,
-  @SerializedName("digital_wallets") val digitalWallets: BffDigitalWallets? = null
+  @SerializedName("digital_wallets") val digitalWallets: BffDigitalWallets? = null,
+  @SerializedName("experiments") val experiments: BffExperiments? = null
+)
+
+/** True when the backend enables the session update stream for this session. */
+internal fun SessionResponse?.isStreamSessionEnabled(): Boolean =
+  this?.experiments?.streamSession == true
+
+@Keep
+internal data class BffExperiments(
+  @SerializedName("stream-session") val streamSession: Boolean? = null
 )
 
 @Keep

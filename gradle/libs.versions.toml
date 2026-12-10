@@ -49,6 +49,7 @@ androidx-compose-material-icons-core = { group = "androidx.compose.material", na
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+okhttp-sse = { group = "com.squareup.okhttp3", name = "okhttp-sse", version.ref = "okhttp" }
 okhttp-logging-interceptor = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
 okhttp-profiler = { group = "io.nerdythings", name = "okhttp-profiler", version.ref = "okhttpProfiler" }
 okhttp-requests-modifier-debug = { group = "io.nerdythings", name = "okhttp-requests-modifier", version.ref = "okhttpRequestsModifier" }
