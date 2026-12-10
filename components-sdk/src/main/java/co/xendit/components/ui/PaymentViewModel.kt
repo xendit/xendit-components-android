@@ -246,7 +246,7 @@ internal class PaymentViewModel(
   private var lastPaymentRequestId: String? = null
   private var lastSessionTokenRequestId: String? = null
   private var sessionUpdateWorker: SessionUpdateWorker? = null
-  internal var sessionUpdateSummary: SessionUpdateSummary? = null
+  @VisibleForTesting internal var sessionUpdateSummary: SessionUpdateSummary? = null
   private val lastSelectedChannelCodeByUiGroup: MutableMap<String, String> = mutableMapOf()
 
   private var endTelemetryEmitted: Boolean = false

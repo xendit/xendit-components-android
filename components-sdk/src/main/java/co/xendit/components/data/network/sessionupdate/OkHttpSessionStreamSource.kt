@@ -22,11 +22,6 @@ internal class OkHttpSessionStreamSource(
   private val baseUrlProvider: () -> HttpUrl,
 ) : SessionStreamSource {
 
-  constructor(
-    baseClient: OkHttpClient,
-    baseUrlProvider: () -> HttpUrl,
-  ) : this({ baseClient }, baseUrlProvider)
-
   // StreamWorker's watchdog detects silent connections, so don't let OkHttp time out reads.
   private val factory: EventSource.Factory by lazy {
     EventSources.createFactory(

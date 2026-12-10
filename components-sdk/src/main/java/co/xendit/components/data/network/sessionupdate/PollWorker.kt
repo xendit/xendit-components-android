@@ -28,15 +28,13 @@ internal class PollWorker(
   }
 
   private var job: Job? = null
-  private var started = false
   private var stopped = false
 
   override fun start() {
     check(!stopped) {
       "PollWorker has been stopped, make a new instance instead of calling start again"
     }
-    if (started) return
-    started = true
+    if (job != null) return
     job =
       scope.launch {
         var delayMs = INITIAL_DELAY_MS
@@ -65,7 +63,6 @@ internal class PollWorker(
   override fun isRunning(): Boolean = job?.isActive == true && !stopped
 
   override fun stop() {
-    started = false
     stopped = true
     job?.cancel()
     job = null

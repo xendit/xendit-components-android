@@ -14,17 +14,17 @@ internal interface SessionUpdateWorker {
 }
 
 /** Reason [StreamWorker] switched to polling. */
-internal enum class StreamFallbackReason(val wire: String) {
+internal enum class StreamFallbackReason {
   /** An update or final message had invalid JSON or no session. */
-  INVALID_MESSAGE("invalid_message"),
+  INVALID_MESSAGE,
   /** The server sent an error event other than a stream timeout. */
-  SERVER_ERROR("server_error"),
+  SERVER_ERROR,
   /** The server answered with an error status or a wrong content type. */
-  STREAM_REFUSED("stream_refused"),
+  STREAM_REFUSED,
   /** The connection dropped [StreamWorker.MAX_DROPS] times in a row. */
-  TOO_MANY_DROPS("too_many_drops"),
+  TOO_MANY_DROPS,
   /** The watchdog fired before any heartbeat. */
-  NO_HEARTBEAT("no_heartbeat"),
+  NO_HEARTBEAT,
 }
 
 /** How the latest worker got session updates. */
@@ -32,9 +32,9 @@ internal data class SessionUpdateSummary(
   val mode: Mode,
   val fallbackReason: StreamFallbackReason? = null,
 ) {
-  enum class Mode(val wire: String) {
-    POLL("poll"),
-    STREAM("stream"),
-    STREAM_FALLBACK_POLL("stream_fallback_poll"),
+  enum class Mode {
+    POLL,
+    STREAM,
+    STREAM_FALLBACK_POLL,
   }
 }

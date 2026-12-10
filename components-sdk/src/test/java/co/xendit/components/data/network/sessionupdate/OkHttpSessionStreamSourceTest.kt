@@ -120,7 +120,7 @@ class OkHttpSessionStreamSourceTest {
         )
         .build()
 
-    val source = OkHttpSessionStreamSource(client) { baseUrl }
+    val source = OkHttpSessionStreamSource({ client }, { baseUrl })
     val openedCount = AtomicInteger(0)
     val events = Collections.synchronizedList(mutableListOf<Pair<String?, String>>())
     val failureRefused = AtomicReference<Boolean?>(null)
@@ -196,7 +196,7 @@ class OkHttpSessionStreamSourceTest {
         )
         .build()
 
-    val source = OkHttpSessionStreamSource(client) { baseUrl }
+    val source = OkHttpSessionStreamSource({ client }, { baseUrl })
     val openedCount = AtomicInteger(0)
     val events = Collections.synchronizedList(mutableListOf<Pair<String?, String>>())
     val failureRefused = AtomicReference<Boolean?>(null)
@@ -251,7 +251,7 @@ class OkHttpSessionStreamSourceTest {
         )
         .build()
 
-    val source = OkHttpSessionStreamSource(client) { baseUrl }
+    val source = OkHttpSessionStreamSource({ client }, { baseUrl })
     val failureRefused = AtomicReference<Boolean?>(null)
     val doneLatch = CountDownLatch(1)
 
@@ -297,7 +297,7 @@ class OkHttpSessionStreamSourceTest {
         )
         .build()
 
-    val source = OkHttpSessionStreamSource(client) { baseUrl }
+    val source = OkHttpSessionStreamSource({ client }, { baseUrl })
     val failureRefused = AtomicReference<Boolean?>(null)
     val doneLatch = CountDownLatch(1)
 
@@ -336,7 +336,7 @@ class OkHttpSessionStreamSourceTest {
         )
         .build()
 
-    val source = OkHttpSessionStreamSource(client) { baseUrl }
+    val source = OkHttpSessionStreamSource({ client }, { baseUrl })
     val failureRefused = AtomicReference<Boolean?>(null)
     val doneLatch = CountDownLatch(1)
 
@@ -401,7 +401,7 @@ class OkHttpSessionStreamSourceTest {
         )
         .build()
 
-    val source = OkHttpSessionStreamSource(client) { baseUrl }
+    val source = OkHttpSessionStreamSource({ client }, { baseUrl })
     val heartbeatLatch = CountDownLatch(1)
     val failureRefused = AtomicReference<Boolean?>(null)
     val doneLatch = CountDownLatch(1)

@@ -65,7 +65,6 @@ internal class StreamWorker(
   private var loop: Job? = null
   private var fallbackWorker: SessionUpdateWorker? = null
   private var fallenBack = false
-  private var started = false
   private var stopped = false
   private var finished = false
 
@@ -73,8 +72,7 @@ internal class StreamWorker(
     check(!stopped && !finished) {
       "StreamWorker has been stopped, make a new instance instead of calling start again"
     }
-    if (started) return
-    started = true
+    if (loop != null || fallenBack) return
     loop =
       scope
         .launch {
@@ -103,7 +101,6 @@ internal class StreamWorker(
       is Signal.Event -> handleEvent(signal.type, signal.data)
       is Signal.Closed -> {
         if (expectingTimeoutClose) {
-          expectingTimeoutClose = false
           reopen()
         } else {
           handleDrop()
@@ -113,7 +110,6 @@ internal class StreamWorker(
         if (signal.refused) {
           switchToFallback(StreamFallbackReason.STREAM_REFUSED)
         } else if (expectingTimeoutClose) {
-          expectingTimeoutClose = false
           reopen()
         } else {
           handleDrop()
@@ -150,10 +146,7 @@ internal class StreamWorker(
     }
     if (isFinal && !stopped) {
       finished = true
-      closeStream()
-      loop?.cancel()
-      loop = null
-      signals.close()
+      shutdownStream()
     }
   }
 
@@ -202,7 +195,6 @@ internal class StreamWorker(
     if (stopped || finished || fallenBack || !scope.isActive) return
     val gen = ++generation
     healthy = false
-    expectingTimeoutClose = false
     val conn =
       source.open(
         sessionAuthKey = sessionAuthKey,
@@ -245,10 +237,7 @@ internal class StreamWorker(
   private fun switchToFallback(reason: StreamFallbackReason) {
     if (stopped || finished || fallenBack) return
     fallenBack = true
-    closeStream()
-    loop?.cancel()
-    loop = null
-    signals.close()
+    shutdownStream()
     onFallback(reason)
     if (stopped || !scope.isActive) return
     val fallback = pollWorkerFactory()
@@ -271,17 +260,19 @@ internal class StreamWorker(
     cancelConnection()
   }
 
-  override fun isRunning(): Boolean =
-    fallbackWorker?.isRunning()
-      ?: (started && !stopped && !finished && !fallenBack && loop?.isActive == true)
-
-  override fun stop() {
-    started = false
-    stopped = true
+  private fun shutdownStream() {
     closeStream()
     loop?.cancel()
     loop = null
     signals.close()
+  }
+
+  override fun isRunning(): Boolean =
+    fallbackWorker?.isRunning() ?: (loop?.isActive == true)
+
+  override fun stop() {
+    stopped = true
+    shutdownStream()
     fallbackWorker?.stop()
   }
 }
